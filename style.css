@@ -56,7 +56,7 @@ button {
 }
 
 .leaflet-top {
-  top: calc(var(--safe-top) + 50px);
+  top: calc(var(--safe-top) + 44px);
 }
 
 .leaflet-control-attribution {
@@ -159,9 +159,19 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: calc(var(--safe-top) + 10px) 14px 10px;
+  padding: var(--safe-top) max(14px, env(safe-area-inset-right, 0px)) 0
+    max(14px, env(safe-area-inset-left, 0px));
   background: linear-gradient(180deg, rgba(11, 16, 38, 0.96), rgba(11, 16, 38, 0.78));
   border-bottom: 1px solid var(--line);
+}
+
+/* Nothing outside the map and the parent panel should scroll or pinch. */
+#topbar,
+#card,
+#hush,
+#map-buttons,
+#pin-banner {
+  touch-action: none;
 }
 
 #title {
@@ -169,6 +179,8 @@ button {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  /* The padding makes the whole bar height the press-and-hold target. */
+  padding: 12px 0;
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -453,7 +465,8 @@ button {
 }
 
 body.pin-mode #card,
-body.pin-mode #map-buttons {
+body.pin-mode #map-buttons,
+body.pin-mode #hush {
   display: none;
 }
 
@@ -706,18 +719,49 @@ body.pin-mode #map-buttons {
   }
 }
 
-@media (min-width: 700px) {
+/* Wide screens and phones on their side: the card moves to the left so the map keeps the room. */
+@media (min-width: 700px), (orientation: landscape) and (min-width: 480px) {
   #card {
-    left: 16px;
+    left: calc(12px + env(safe-area-inset-left, 0px));
     right: auto;
-    bottom: 16px;
-    width: 400px;
+    bottom: calc(12px + var(--safe-bottom));
+    width: min(400px, 48vw);
+    max-height: calc(100% - var(--safe-top) - 68px - var(--safe-bottom));
+    overflow: hidden;
+    padding-bottom: 14px;
     border-bottom: 1px solid var(--line);
     border-radius: 20px;
   }
 
   #map-buttons {
-    bottom: 24px;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(20px + var(--safe-bottom));
+  }
+}
+
+/* Short screens (a phone on its side): tighten the card so it fits. */
+@media (max-height: 480px) {
+  #card {
+    padding-top: 10px;
+  }
+
+  #big {
+    font-size: 34px;
+  }
+
+  #big.words {
+    font-size: 20px;
+  }
+
+  #rule {
+    display: none;
+  }
+
+  #radio {
+    margin-top: 6px;
+    padding-top: 6px;
+    min-height: 0;
+    font-size: 13px;
   }
 }
 

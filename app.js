@@ -360,6 +360,23 @@
     zooming = false;
   });
 
+  // How far, in pixels, the map centre sits from the point being followed.
+  var viewShift = { x: 0, y: 0 };
+
+  function measureLayout() {
+    var card = document.getElementById('card').getBoundingClientRect();
+    var top = document.getElementById('topbar').getBoundingClientRect().height;
+    document.documentElement.style.setProperty('--card-h', Math.round(card.height) + 'px');
+    if (card.right < window.innerWidth - 40) {
+      // Card sits at the side: only shift when it takes a real share of the width.
+      viewShift.x = window.innerWidth < 1100 ? -Math.round(card.right / 2) : 0;
+      viewShift.y = -Math.round(top / 2);
+    } else {
+      viewShift.x = 0;
+      viewShift.y = Math.round((card.height - top) / 2);
+    }
+  }
+
   var disp = null; // where the sleigh is drawn (longitude kept continuous across the date line)
   var prevTarget = null;
   var catchUp = null;
@@ -374,7 +391,8 @@
     trail.forEach(function (pt) {
       pt[1] += by;
     });
-    if (!follow) {
+    // In pin mode the house stays where it is, so the view must too.
+    if (!follow && !pinMode) {
       var c = map.getCenter();
       map.setView([c.lat, c.lng + by], map.getZoom(), { animate: false });
     }
@@ -384,6 +402,7 @@
     var now = Date.now();
     var s = snapshot(now);
     current = s;
+    var sinceLast = lastFrameAt ? Math.min(1, (now - lastFrameAt) / 1000) : 0.016;
 
     var target = { lat: s.pos.lat, lng: disp ? nearLng(s.pos.lng, disp.lng) : s.pos.lng };
     var before = disp ? { lat: disp.lat, lng: disp.lng } : null;
@@ -392,7 +411,8 @@
       disp = { lat: target.lat, lng: target.lng };
     } else {
       // A sudden jump in the target (new arrival time, "he sped up") is flown, not teleported.
-      if (prevTarget && Math.hypot(target.lat - prevTarget.lat, target.lng - prevTarget.lng) > 0.5) {
+      // Measured in miles on the globe, with room for normal flying speed and slow frames.
+      if (prevTarget && F.distMiles(prevTarget, target) > 35 + 800 * sinceLast) {
         catchUp = { t0: now, dLat: disp.lat - target.lat, dLng: disp.lng - target.lng };
       }
       if (catchUp) {
@@ -457,6 +477,11 @@
         : [Math.max(-80, Math.min(80, disp.lat)), disp.lng];
       var miles = state.home ? F.distMiles({ lat: disp.lat, lng: wrapLng(disp.lng) }, state.home) : 0;
       var z = desiredZoom(s, miles);
+      // Centre him in the part of the map the card does not cover.
+      if (viewShift.x || viewShift.y) {
+        var shifted = map.unproject(map.project(center, z).add([viewShift.x, viewShift.y]), z);
+        center = [shifted.lat, shifted.lng];
+      }
       if (map.getZoom() !== z) {
         ownZoom(center, z);
       } else {
@@ -619,6 +644,7 @@
     // A visit that finished long ago clears itself, ready for the next night.
     if (state.arrival && now - state.arrival > EXPIRE_MS) {
       resetVisit();
+      if (!panel.hidden) renderPanelKids();
     }
 
     var s = current || snapshot(now);
@@ -723,10 +749,15 @@
 
   // Keep the map buttons clear of the card, whatever its height.
   if (window.ResizeObserver) {
-    new ResizeObserver(function () {
-      document.documentElement.style.setProperty('--card-h', els.card.offsetHeight + 'px');
-    }).observe(els.card);
+    new ResizeObserver(measureLayout).observe(els.card);
   }
+  window.addEventListener('resize', measureLayout);
+  measureLayout();
+
+  // iOS ignores user-scalable=no, so stop pinches outside the map from zooming the whole page.
+  document.addEventListener('gesturestart', function (e) {
+    if (!e.target.closest || !e.target.closest('#map')) e.preventDefault();
+  });
 
   els.btnFind.addEventListener('click', function () {
     follow = true;
@@ -781,15 +812,26 @@
   }
 
   var searching = false;
+  var searchedText = null; // what was last searched for, so it is not mistaken for a new label
 
   function searchTown() {
     var q = pTown.value.trim();
     if (!q || searching) return;
     searching = true;
+    searchedText = q;
     resultsMessage('Searching...');
     var url =
       'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=' + encodeURIComponent(q);
-    fetch(url, { headers: { Accept: 'application/json' } })
+    var options = { headers: { Accept: 'application/json' } };
+    var giveUp = null;
+    if (window.AbortController) {
+      var ctl = new AbortController();
+      options.signal = ctl.signal;
+      giveUp = setTimeout(function () {
+        ctl.abort();
+      }, 10000);
+    }
+    fetch(url, options)
       .then(function (r) {
         if (!r.ok) throw new Error('search failed');
         return r.json();
@@ -811,6 +853,7 @@
           btn.addEventListener('click', function () {
             var name = String(item.name || label.split(',')[0]).trim() || q;
             pTown.value = name;
+            searchedText = null;
             pResults.textContent = '';
             setHome(name, lat, lng);
           });
@@ -821,8 +864,20 @@
         resultsMessage('Search is not working right now. Place the pin on the map instead.');
       })
       .then(function () {
+        clearTimeout(giveUp);
         searching = false;
       });
+  }
+
+  // A label typed without searching renames the saved home; a search that was
+  // never picked from does not.
+  function applyTypedTownName() {
+    var name = pTown.value.trim().slice(0, 40);
+    if (!state.home || !name || name === state.home.name || name === searchedText) return;
+    state.home.name = name;
+    save();
+    ensureHomeMarker();
+    renderHomeStatus();
   }
 
   $('p-search').addEventListener('click', searchTown);
@@ -830,16 +885,6 @@
     if (e.key === 'Enter') {
       e.preventDefault();
       searchTown();
-    }
-  });
-  pTown.addEventListener('change', function () {
-    // Typing a new label renames the saved home without moving it.
-    var name = pTown.value.trim();
-    if (state.home && name && !pResults.childNodes.length) {
-      state.home.name = name;
-      save();
-      ensureHomeMarker();
-      renderHomeStatus();
     }
   });
 
@@ -850,6 +895,7 @@
 
   function renderPanelKids() {
     pKids.textContent = '';
+    $('p-kids-hint').hidden = state.kids.length > 0;
     state.kids.forEach(function (k, i) {
       var row = document.createElement('div');
       row.className = 'kid-row';
@@ -914,9 +960,13 @@
     renderMode();
   });
 
+  var arrivalNotice = null; // a short-lived message that outranks the usual status line
+
   function updatePanelStatus(now) {
     var text;
-    if (!state.arrival) {
+    if (arrivalNotice && now < arrivalNotice.until) {
+      text = arrivalNotice.text;
+    } else if (!state.arrival) {
       text = 'No arrival set. Pick how long until he gets to your town.';
     } else if (now < state.arrival) {
       text =
@@ -938,11 +988,13 @@
 
   function setArrival(minutes) {
     if (!state.home) {
-      setText(pArrivalStatus, 'Set your town first (step 1).');
+      arrivalNotice = { text: 'Set your town first (step 1), then pick a time.', until: Date.now() + 8000 };
+      updatePanelStatus(Date.now());
       pTown.focus();
       return;
     }
     if (!isFinite(minutes) || minutes <= 0) return;
+    arrivalNotice = null;
     state.arrival = Date.now() + Math.min(minutes, 24 * 60) * MIN;
     save();
     follow = true;
@@ -961,7 +1013,7 @@
     if (!state.arrival) return;
     var now = Date.now();
     if (state.arrival <= now) return;
-    state.arrival = Math.max(now + 30000, state.arrival - 5 * MIN);
+    state.arrival = Math.min(state.arrival, Math.max(now + 30000, state.arrival - 5 * MIN));
     save();
     updatePanelStatus(now);
   });
@@ -982,6 +1034,8 @@
     if (pinMode) return;
     pTown.value = state.home ? state.home.name : pTown.value;
     pFamily.value = state.family;
+    searchedText = null;
+    arrivalNotice = null;
     pResults.textContent = '';
     renderHomeStatus();
     renderPanelKids();
@@ -992,6 +1046,7 @@
   }
 
   function closePanel() {
+    applyTypedTownName();
     panel.hidden = true;
     if (!state.seen) {
       state.seen = true;
@@ -1005,9 +1060,10 @@
 
   // Placing the house by hand, for when search fails or picks the wrong spot.
   $('p-pin').addEventListener('click', function () {
-    if (!state.home) {
+    var isNew = !state.home;
+    if (isNew) {
       var c = map.getCenter();
-      setHome(pTown.value.trim() || 'our town', Math.max(-80, Math.min(80, c.lat)), c.lng);
+      setHome(pTown.value.trim().slice(0, 40) || 'our town', Math.max(-80, Math.min(80, c.lat)), c.lng);
     }
     closePanel();
     pinMode = true;
@@ -1017,7 +1073,8 @@
     var ll = [state.home.lat, state.home.lng];
     homeMarker.setLatLng(ll);
     homeMarker.dragging.enable();
-    map.setView(ll, Math.max(map.getZoom(), 9), { animate: false });
+    // A brand-new pin starts zoomed out so the parent can see where on Earth it is.
+    map.setView(ll, isNew ? 4 : Math.max(map.getZoom(), 9), { animate: false });
   });
 
   $('pin-done').addEventListener('click', function () {

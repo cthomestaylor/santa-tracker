@@ -14,7 +14,7 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="style.css?v=1">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <div id="map" aria-label="Map showing where Santa is"></div>
@@ -52,7 +52,7 @@
   </div>
 
   <div id="pin-banner" hidden>
-    <span>Drag the house to your home.</span>
+    <span>Drag the house to your home. Pinch to zoom.</span>
     <button type="button" id="pin-done">Done</button>
   </div>
 
@@ -81,6 +81,9 @@
         <input type="text" id="p-family" placeholder="Smith" autocomplete="off">
         <label for="p-kid-name">Kids</label>
         <div id="p-kids"></div>
+        <p id="p-kids-hint" class="hint">
+          With no names added he lands as soon as he arrives. Add names and he circles until you mark everyone asleep.
+        </p>
         <div class="row">
           <input type="text" id="p-kid-name" placeholder="Add a name" autocomplete="off" enterkeyhint="done">
           <button type="button" id="p-kid-add">Add</button>
@@ -130,6 +133,6 @@
   <script src="cities.js?v=1"></script>
   <script src="messages.js?v=1"></script>
   <script src="flight.js?v=1"></script>
-  <script src="app.js?v=1"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
