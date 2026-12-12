@@ -147,6 +147,41 @@ button {
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
 }
 
+.pop-icon {
+  background: none;
+  border: 0;
+  font-size: 15px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.pop-icon span {
+  display: block;
+  filter: drop-shadow(0 0 5px rgba(255, 215, 106, 0.9));
+  animation: pop 9s ease-out forwards;
+}
+
+@keyframes pop {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  4% {
+    transform: scale(1.7);
+    opacity: 1;
+  }
+  9% {
+    transform: scale(1);
+  }
+  60% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+}
+
 /* ---------- Top bar ---------- */
 
 #topbar {

@@ -378,16 +378,89 @@
   }
 
   var disp = null; // where the sleigh is drawn (longitude kept continuous across the date line)
-  var prevTarget = null;
+  var cam = null; // the smooth point the map follows and distances are measured from
+  var prevCarrier = null;
   var catchUp = null;
   var facing = 1;
   var tilt = 0;
   var lastFrameAt = 0;
   var current = null;
 
+  // ---------- Darting from house to house ----------
+
+  var HOP_MS = 750; // one house every three quarters of a second
+  var HOP_FLY = 0.6; // share of that spent in the air
+  var HOP_PX = 75; // how far a hop reaches on screen, whatever the zoom
+  var hop = { k: null, from: null, to: null, arc: 0, dropped: true };
+
+  function rand(k, salt) {
+    var x = Math.sin(k * 12.9898 + salt * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  }
+
+  // A house somewhere within reach of the flight path, different for every hop.
+  function housePoint(center, radiusMiles, k) {
+    var ang = rand(k, 1) * Math.PI * 2;
+    var r = radiusMiles * (0.4 + 0.6 * Math.sqrt(rand(k, 2)));
+    var cos = Math.max(0.2, Math.cos((center.lat * Math.PI) / 180));
+    return {
+      lat: Math.max(-80, Math.min(82, center.lat + (r / 69) * Math.sin(ang))),
+      lng: center.lng + (r / (69 * cos)) * Math.cos(ang)
+    };
+  }
+
+  function hopTarget(now, carrier, s) {
+    var k = Math.floor(now / HOP_MS);
+    if (hop.k !== k) {
+      var cos = Math.max(0.2, Math.cos((carrier.lat * Math.PI) / 180));
+      var milesPerPx = (24901 * cos) / (256 * Math.pow(2, map.getZoom()));
+      var radius = HOP_PX * milesPerPx;
+      if (s.stage === 'enroute' && state.home) {
+        // The hops tighten as he closes in, so he finishes exactly on the house.
+        var toHome = F.distMiles({ lat: carrier.lat, lng: wrapLng(carrier.lng) }, state.home);
+        radius = Math.min(radius, toHome * 0.45);
+      }
+      hop.from = hop.k === k - 1 && hop.to ? hop.to : { lat: carrier.lat, lng: carrier.lng };
+      hop.to = housePoint(carrier, radius, k);
+      hop.k = k;
+      hop.dropped = false;
+    }
+    var p = Math.min(1, (now - k * HOP_MS) / HOP_MS / HOP_FLY);
+    var e = 1 - Math.pow(1 - p, 3);
+    hop.arc = Math.sin(Math.PI * p);
+    if (p >= 1 && !hop.dropped) {
+      hop.dropped = true;
+      dropGift(hop.to, s.mode);
+    }
+    return {
+      lat: hop.from.lat + (hop.to.lat - hop.from.lat) * e,
+      lng: hop.from.lng + (hop.to.lng - hop.from.lng) * e
+    };
+  }
+
+  // A present (or a scout's star) pops up at each house and fades away.
+  function dropGift(at, mode) {
+    var m = L.marker([at.lat, at.lng], {
+      icon: L.divIcon({
+        className: 'pop-icon',
+        html: '<span>' + (mode === 'santa' ? '🎁' : '⭐') + '</span>',
+        iconSize: [20, 20],
+        iconAnchor: [10, 10]
+      }),
+      interactive: false,
+      keyboard: false
+    }).addTo(map);
+    setTimeout(function () {
+      map.removeLayer(m);
+    }, 9000);
+  }
+
   function shiftWorld(by) {
     disp.lng += by;
-    if (prevTarget) prevTarget.lng += by;
+    cam.lng += by;
+    if (prevCarrier) prevCarrier.lng += by;
+    if (hop.from) hop.from.lng += by;
+    if (hop.to) hop.to.lng += by;
     trail.forEach(function (pt) {
       pt[1] += by;
     });
@@ -404,29 +477,38 @@
     current = s;
     var sinceLast = lastFrameAt ? Math.min(1, (now - lastFrameAt) / 1000) : 0.016;
 
-    var target = { lat: s.pos.lat, lng: disp ? nearLng(s.pos.lng, disp.lng) : s.pos.lng };
+    // The carrier is the smooth flight path. The camera follows it, and the
+    // sleigh darts between houses scattered around it.
+    var carrier = { lat: s.pos.lat, lng: prevCarrier ? nearLng(s.pos.lng, prevCarrier.lng) : s.pos.lng };
     var before = disp ? { lat: disp.lat, lng: disp.lng } : null;
 
-    if (!disp) {
-      disp = { lat: target.lat, lng: target.lng };
-    } else {
-      // A sudden jump in the target (new arrival time, "he sped up") is flown, not teleported.
-      // Measured in miles on the globe, with room for normal flying speed and slow frames.
-      if (prevTarget && F.distMiles(prevTarget, target) > 35 + 800 * sinceLast) {
-        catchUp = { t0: now, dLat: disp.lat - target.lat, dLng: disp.lng - target.lng };
-      }
-      if (catchUp) {
-        var u = Math.min(1, (now - catchUp.t0) / 2200);
-        var left = 1 - u * u * (3 - 2 * u);
-        disp.lat = target.lat + catchUp.dLat * left;
-        disp.lng = target.lng + catchUp.dLng * left;
-        if (u >= 1) catchUp = null;
-      } else {
-        disp.lat = target.lat;
-        disp.lng = target.lng;
-      }
+    // A sudden jump in the flight path (new arrival time, "he sped up") is flown, not teleported.
+    // Measured in miles on the globe, with room for normal flying speed and slow frames.
+    if (prevCarrier && disp && F.distMiles(prevCarrier, carrier) > 35 + 800 * sinceLast) {
+      catchUp = { t0: now, dLat: disp.lat - carrier.lat, dLng: disp.lng - carrier.lng };
+      hop.k = null;
+      hop.to = null;
     }
-    prevTarget = target;
+    prevCarrier = carrier;
+
+    var hopping = s.stage === 'idle' || s.stage === 'enroute';
+    var target = hopping ? hopTarget(now, carrier, s) : carrier;
+    if (!hopping) {
+      hop.k = null;
+      hop.to = null;
+      hop.arc = 0;
+    }
+
+    var left = 0;
+    if (catchUp) {
+      var u = Math.min(1, (now - catchUp.t0) / 2200);
+      left = 1 - u * u * (3 - 2 * u);
+      if (u >= 1) catchUp = null;
+    }
+    var offLat = catchUp ? catchUp.dLat * left : 0;
+    var offLng = catchUp ? catchUp.dLng * left : 0;
+    disp = { lat: target.lat + offLat, lng: target.lng + offLng };
+    cam = { lat: carrier.lat + offLat, lng: carrier.lng + offLng };
 
     if (disp.lng > 360) shiftWorld(-360);
     else if (disp.lng < -360) shiftWorld(360);
@@ -451,7 +533,9 @@
       var flipEl = el.firstChild;
       if (flipEl) {
         flipEl.classList.toggle('left', facing < 0);
-        flipEl.firstChild.style.transform = 'rotate(' + (-tilt).toFixed(1) + 'deg)';
+        // Each hop is a little leap: up off the roof, over, and down onto the next.
+        flipEl.firstChild.style.transform =
+          'translateY(' + (-14 * hop.arc).toFixed(1) + 'px) rotate(' + (-tilt).toFixed(1) + 'deg)';
       }
     }
 
@@ -460,10 +544,10 @@
       santaMarker.setIcon(sleighIcon(iconMode));
     }
 
-    if (now - lastTrailAt > 250) {
+    if (now - lastTrailAt > 80) {
       lastTrailAt = now;
       trail.push([Math.max(-84, Math.min(84, disp.lat)), disp.lng]);
-      if (trail.length > 48) trail.shift();
+      if (trail.length > 60) trail.shift();
       var third = Math.ceil(trail.length / 3);
       trailLines[0].setLatLngs(trail.slice(0, third + 1));
       trailLines[1].setLatLngs(trail.slice(third, 2 * third + 1));
@@ -474,8 +558,8 @@
       var atHome = s.stage === 'circling' || s.stage === 'landed';
       var center = atHome
         ? [state.home.lat, nearLng(state.home.lng, disp.lng)]
-        : [Math.max(-80, Math.min(80, disp.lat)), disp.lng];
-      var miles = state.home ? F.distMiles({ lat: disp.lat, lng: wrapLng(disp.lng) }, state.home) : 0;
+        : [Math.max(-80, Math.min(80, cam.lat)), cam.lng];
+      var miles = state.home ? F.distMiles({ lat: cam.lat, lng: wrapLng(cam.lng) }, state.home) : 0;
       var z = desiredZoom(s, miles);
       // Centre him in the part of the map the card does not cover.
       if (viewShift.x || viewShift.y) {
@@ -650,7 +734,7 @@
     var s = current || snapshot(now);
     var who = s.mode === 'santa' ? 'Santa' : 'The scout elf';
     var town = state.home ? state.home.name : '';
-    var here = disp ? { lat: disp.lat, lng: wrapLng(disp.lng) } : s.pos;
+    var here = cam ? { lat: cam.lat, lng: wrapLng(cam.lng) } : s.pos;
     var miles = state.home ? F.distMiles(here, state.home) : 0;
     var awake = state.kids
       .filter(function (k) {
