@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Santa Tracker</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0b1026">
+  <meta name="description" content="Live Santa tracker from North Pole Flight Control.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Santa Tracker">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <div id="map" aria-label="Map showing where Santa is"></div>
+
+  <header id="topbar">
+    <div id="title">
+      <span class="live-dot"></span>
+      <span id="title-text">North Pole Flight Control</span>
+      <span class="live-tag">LIVE</span>
+    </div>
+    <div id="clock"></div>
+  </header>
+
+  <div id="map-buttons">
+    <button type="button" id="btn-find"><span id="btn-find-label">Find Santa</span></button>
+    <button type="button" id="btn-home" hidden>Our house</button>
+  </div>
+
+  <section id="card" aria-live="polite">
+    <div id="headline"></div>
+    <div id="big"></div>
+    <div id="facts"></div>
+    <div id="kids"></div>
+    <div id="rule"></div>
+    <div id="radio">
+      <span class="radio-tag">Elf radio</span>
+      <span id="radio-text"></span>
+    </div>
+  </section>
+
+  <div id="hush" hidden>
+    <div class="hush-moon" aria-hidden="true">🌙</div>
+    <div id="hush-title"></div>
+    <div id="hush-sub"></div>
+  </div>
+
+  <div id="pin-banner" hidden>
+    <span>Drag the house to your home.</span>
+    <button type="button" id="pin-done">Done</button>
+  </div>
+
+  <div id="panel" hidden>
+    <div class="panel-inner">
+      <h1>Parent controls</h1>
+      <p class="panel-note">
+        The kids never see this screen. To come back here, press and hold
+        <strong>North Pole Flight Control</strong> at the top for two seconds.
+      </p>
+
+      <fieldset>
+        <legend>1. Your town</legend>
+        <div class="row">
+          <input type="text" id="p-town" placeholder="Town or city" autocomplete="off" enterkeyhint="search">
+          <button type="button" id="p-search">Search</button>
+        </div>
+        <div id="p-results"></div>
+        <p id="p-home-status" class="status"></p>
+        <button type="button" id="p-pin" class="link">Place or move the pin on the map instead</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>2. Your family</legend>
+        <label for="p-family">Family name (optional)</label>
+        <input type="text" id="p-family" placeholder="Smith" autocomplete="off">
+        <label for="p-kid-name">Kids</label>
+        <div id="p-kids"></div>
+        <div class="row">
+          <input type="text" id="p-kid-name" placeholder="Add a name" autocomplete="off" enterkeyhint="done">
+          <button type="button" id="p-kid-add">Add</button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>3. Who is flying tonight</legend>
+        <div class="seg" id="p-mode">
+          <button type="button" data-mode="auto">Automatic</button>
+          <button type="button" data-mode="scout">Scout elf</button>
+          <button type="button" data-mode="santa">Santa</button>
+        </div>
+        <p class="hint">
+          Automatic sends a scout elf who reports to Santa, and switches to Santa himself on Christmas Eve.
+        </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>4. Arrival</legend>
+        <p id="p-arrival-status" class="status"></p>
+        <div class="grid4" id="p-presets">
+          <button type="button" data-min="60">60 min</button>
+          <button type="button" data-min="30">30 min</button>
+          <button type="button" data-min="15">15 min</button>
+          <button type="button" data-min="5">5 min</button>
+        </div>
+        <div class="row">
+          <input type="number" id="p-custom" placeholder="Other, in minutes" min="0.5" step="any" inputmode="decimal">
+          <button type="button" id="p-custom-set">Set</button>
+        </div>
+        <div class="grid3">
+          <button type="button" id="p-faster">He sped up<br><small>5 min sooner</small></button>
+          <button type="button" id="p-slower">Slow him down<br><small>10 min later</small></button>
+          <button type="button" id="p-reset" class="danger">Reset<br><small>back to patrol</small></button>
+        </div>
+      </fieldset>
+
+      <button type="button" id="p-close" class="primary">Back to the tracker</button>
+      <p class="panel-note small">
+        Names and settings are saved on this device only. Map © Esri, HERE, Garmin, © OpenStreetMap contributors.
+      </p>
+    </div>
+  </div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="cities.js?v=1"></script>
+  <script src="messages.js?v=1"></script>
+  <script src="flight.js?v=1"></script>
+  <script src="app.js?v=1"></script>
+</body>
+</html>
